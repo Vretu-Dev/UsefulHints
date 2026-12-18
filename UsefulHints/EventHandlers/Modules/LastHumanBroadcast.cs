@@ -1,5 +1,4 @@
-﻿using System.Linq;
-using LabApi.Events.Arguments.PlayerEvents;
+﻿using LabApi.Events.Arguments.PlayerEvents;
 using LabApi.Events.Arguments.ServerEvents;
 using LabApi.Features.Wrappers;
 using MapGeneration;
@@ -9,21 +8,25 @@ namespace UsefulHints.EventHandlers.Modules
 {
     public static class LastHumanBroadcast
     {
-        private static bool hasBroadcastBeenSent = false;
+        private static bool hasBroadcastBeenSent;
+
         public static void RegisterEvents()
         {
             LabApi.Events.Handlers.PlayerEvents.Death += OnPlayerDied;
             LabApi.Events.Handlers.ServerEvents.WaitingForPlayers += OnWaitingForPlayers;
             LabApi.Events.Handlers.ServerEvents.WaveRespawned += OnRespawnedTeam;
         }
+
         public static void UnregisterEvents()
         {
             LabApi.Events.Handlers.PlayerEvents.Death -= OnPlayerDied;
             LabApi.Events.Handlers.ServerEvents.WaitingForPlayers -= OnWaitingForPlayers;
             LabApi.Events.Handlers.ServerEvents.WaveRespawned -= OnRespawnedTeam;
+            hasBroadcastBeenSent = false;
         }
 
         private static void OnWaitingForPlayers() => hasBroadcastBeenSent = false;
+
         private static void OnRespawnedTeam(WaveRespawnedEventArgs ev) => hasBroadcastBeenSent = false;
 
         private static void OnPlayerDied(PlayerDeathEventArgs ev)
@@ -31,35 +34,47 @@ namespace UsefulHints.EventHandlers.Modules
             if (ev.Player == null)
                 return;
 
-            var aliveHumans = Player.ReadyList
-                .Where(p => p.IsHuman && (!UsefulHints.Instance.Config.IgnoreTutorialRole || p.Role != RoleTypeId.Tutorial))
-                .ToList();
+            Config config = UsefulHints.Instance.Config;
+            bool ignoreTutorial = config.IgnoreTutorialRole;
+            Player lastAlive = null;
 
-            if (aliveHumans.Count > 1)
+            foreach (Player player in Player.ReadyList)
             {
-                hasBroadcastBeenSent = false;
-                return;
+                if (!player.IsHuman || (ignoreTutorial && player.IsTutorial))
+                    continue;
+
+                if (lastAlive != null)
+                {
+                    hasBroadcastBeenSent = false;
+                    return;
+                }
+
+                lastAlive = player;
             }
 
-            if (aliveHumans.Count == 1 && !hasBroadcastBeenSent)
+            if (lastAlive != null && !hasBroadcastBeenSent)
             {
-                Player lastAlive = aliveHumans[0];
-
-                lastAlive.SendBroadcast(UsefulHints.Instance.Config.BroadcastForHuman, 10);
-
-                var zone = GetZoneName(lastAlive);
-                var teamName = GetRoleTeamName(lastAlive);
-
-                string message = string.Format(UsefulHints.Instance.Config.BroadcastForScp, lastAlive.Nickname, teamName, zone);
-
-                foreach (var scp in Player.ReadyList.Where(p => p.Team == Team.SCPs))
+                if (lastAlive.IsPlayer)
                 {
-                    scp.SendBroadcast(message, 10);
+                    lastAlive.SendBroadcast(config.BroadcastForHuman, 10);
+                }
+
+                string zone = GetZoneName(lastAlive);
+                string teamName = GetRoleTeamName(lastAlive);
+                string message = string.Format(config.BroadcastForScp, lastAlive.Nickname, teamName, zone);
+
+                foreach (Player player in Player.ReadyList)
+                {
+                    if (player.IsPlayer && player.IsSCP)
+                    {
+                        player.SendBroadcast(message, 10);
+                    }
                 }
 
                 hasBroadcastBeenSent = true;
             }
         }
+
         private static string GetZoneName(Player player)
         {
             switch (player.Zone)
@@ -76,6 +91,7 @@ namespace UsefulHints.EventHandlers.Modules
                     return "Unknown Zone";
             }
         }
+
         private static string GetRoleTeamName(Player player)
         {
             switch (player.Team)

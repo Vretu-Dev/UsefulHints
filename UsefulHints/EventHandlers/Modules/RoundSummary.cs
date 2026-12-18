@@ -1,9 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
-using Player = LabApi.Features.Wrappers.Player;
+using System.Text;
 using LabApi.Events.Arguments.PlayerEvents;
 using LabApi.Events.Arguments.ServerEvents;
 using LabApi.Features.Wrappers;
+using NorthwoodLib.Pools;
 using PlayerRoles;
 using PlayerStatsSystem;
 using static Broadcast;
@@ -12,13 +13,13 @@ namespace UsefulHints.EventHandlers.Modules
 {
     public static class RoundSummary
     {
-        private static Dictionary<Player, int> scpKills = new Dictionary<Player, int>();
-        private static Dictionary<Player, int> humanKills = new Dictionary<Player, int>();
-        private static Dictionary<Player, float> humanDamage = new Dictionary<Player, float>();
+        private static readonly Dictionary<Player, int> scpKills = new Dictionary<Player, int>();
+        private static readonly Dictionary<Player, int> humanKills = new Dictionary<Player, int>();
+        private static readonly Dictionary<Player, float> humanDamage = new Dictionary<Player, float>();
+        private static readonly Dictionary<Player, string> playerNicknames = new Dictionary<Player, string>();
 
-        private static Player firstEscaper = null;
-        private static Player firstScpKiller = null;
-        private static DateTime roundStartTime;
+        private static string firstEscaperName;
+        private static string firstScpKillerName;
         private static TimeSpan escapeTime;
 
         public static void RegisterEvents()
@@ -28,9 +29,9 @@ namespace UsefulHints.EventHandlers.Modules
             LabApi.Events.Handlers.PlayerEvents.Escaping += OnPlayerEscaping;
             LabApi.Events.Handlers.PlayerEvents.Hurting += OnPlayerHurting;
             LabApi.Events.Handlers.ServerEvents.RoundEnded += OnRoundEnded;
-            LabApi.Events.Handlers.ServerEvents.WaitingForPlayers += OnWaitingForPlayers;
-            LabApi.Events.Handlers.ServerEvents.RoundStarted += OnRoundStarted;
+            LabApi.Events.Handlers.ServerEvents.WaitingForPlayers += ResetState;
         }
+
         public static void UnregisterEvents()
         {
             LabApi.Events.Handlers.PlayerEvents.Death -= OnPlayerDied;
@@ -38,145 +39,128 @@ namespace UsefulHints.EventHandlers.Modules
             LabApi.Events.Handlers.PlayerEvents.Escaping -= OnPlayerEscaping;
             LabApi.Events.Handlers.PlayerEvents.Hurting -= OnPlayerHurting;
             LabApi.Events.Handlers.ServerEvents.RoundEnded -= OnRoundEnded;
-            LabApi.Events.Handlers.ServerEvents.WaitingForPlayers -= OnWaitingForPlayers;
-            LabApi.Events.Handlers.ServerEvents.RoundStarted -= OnRoundStarted;
+            LabApi.Events.Handlers.ServerEvents.WaitingForPlayers -= ResetState;
+            ResetState();
         }
-        private static void OnRoundStarted()
-        {
-            roundStartTime = DateTime.Now;
-        }
-        // Handler for player hurting another player
+
         private static void OnPlayerHurting(PlayerHurtingEventArgs ev)
         {
-            if (ev.Attacker == null || ev.Player == null || ev.Attacker == ev.Player)
+            if (!ev.IsAllowed || ev.Attacker == null || ev.Player == null || ev.Attacker == ev.Player)
                 return;
 
-            if (ev.Attacker.Team != Team.SCPs && ev.Player.Team == Team.SCPs)
+            if (!ev.Attacker.IsSCP && ev.Player.IsSCP && ev.DamageHandler is StandardDamageHandler standardDamageHandler)
             {
-                if (ev.DamageHandler is StandardDamageHandler standardDamageHandler)
-                {
-                    float amount = standardDamageHandler.Damage;
-
-                    if (!humanDamage.ContainsKey(ev.Attacker))
-                        humanDamage[ev.Attacker] = 0f;
-
-                    humanDamage[ev.Attacker] += amount;
-                }
+                playerNicknames[ev.Attacker] = ev.Attacker.Nickname;
+                humanDamage.TryGetValue(ev.Attacker, out float currentDamage);
+                humanDamage[ev.Attacker] = currentDamage + standardDamageHandler.Damage;
             }
         }
-        // Handler for "When Player dying" (FirstScpKiller)
+
         private static void OnPlayerDying(PlayerDyingEventArgs ev)
         {
-            if (ev.Player == null)
+            if (!ev.IsAllowed || ev.Player == null || ev.Attacker == null || ev.Attacker == ev.Player)
                 return;
 
-            if (ev.Player.Team == Team.SCPs && ev.Player.Role != RoleTypeId.Scp0492)
+            if (firstScpKillerName == null && ev.Player.IsSCP && ev.Player.Role != RoleTypeId.Scp0492)
             {
-                if (firstScpKiller == null)
-                {
-                    firstScpKiller = ev.Attacker;
-                }
+                firstScpKillerName = ev.Attacker.Nickname;
             }
         }
-        // Handler for "When Player died" (SCP and Human kill count)
+
         private static void OnPlayerDied(PlayerDeathEventArgs ev)
         {
             if (ev.Attacker == null || ev.Player == null || ev.Attacker == ev.Player)
                 return;
 
-            if (ev.Attacker.Team == Team.SCPs)
-            {
-                if (!scpKills.ContainsKey(ev.Attacker))
-                    scpKills[ev.Attacker] = 0;
+            playerNicknames[ev.Attacker] = ev.Attacker.Nickname;
 
-                scpKills[ev.Attacker]++;
-            }
-            else
-            {
-                if (!humanKills.ContainsKey(ev.Attacker))
-                    humanKills[ev.Attacker] = 0;
-
-                humanKills[ev.Attacker]++;
-            }
+            Dictionary<Player, int> targetKills = ev.Attacker.IsSCP ? scpKills : humanKills;
+            targetKills.TryGetValue(ev.Attacker, out int kills);
+            targetKills[ev.Attacker] = kills + 1;
         }
-        // Handler for Escaped Player
+
         private static void OnPlayerEscaping(PlayerEscapingEventArgs ev)
         {
-            if (firstEscaper == null && ev.IsAllowed && ev.Player != null)
+            if (firstEscaperName == null && ev.IsAllowed && ev.Player != null)
             {
-                firstEscaper = ev.Player;
-                escapeTime = DateTime.Now - roundStartTime;
+                firstEscaperName = ev.Player.Nickname;
+                escapeTime = Round.Duration;
             }
         }
-        // Handler for End Round messages
+
         private static void OnRoundEnded(RoundEndedEventArgs ev)
         {
-            string text = "";
+            Config config = UsefulHints.Instance.Config;
 
-            Player humanKiller = GetTopKiller(humanKills);
-            Player scpKiller = GetTopKiller(scpKills);
-            Player topDamageDealer = GetTopDamageDealer(humanDamage);
+            Player humanKiller = GetTopPlayer(humanKills);
+            Player scpKiller = GetTopPlayer(scpKills);
+            Player topDamageDealer = GetTopPlayer(humanDamage);
+
+            StringBuilder sb = StringBuilderPool.Shared.Rent();
 
             if (humanKiller != null)
-                text += string.Format(UsefulHints.Instance.Config.HumanKillMessage, humanKiller.Nickname, humanKills[humanKiller]) + "\n";
+                AppendLine(sb, string.Format(config.HumanKillMessage, GetNickname(humanKiller), humanKills[humanKiller]));
             if (scpKiller != null)
-                text += string.Format(UsefulHints.Instance.Config.ScpKillMessage, scpKiller.Nickname, scpKills[scpKiller]) + "\n";
+                AppendLine(sb, string.Format(config.ScpKillMessage, GetNickname(scpKiller), scpKills[scpKiller]));
             if (topDamageDealer != null)
-                text += string.Format(UsefulHints.Instance.Config.TopDamageMessage, topDamageDealer.Nickname, (int)Math.Round(humanDamage[topDamageDealer])) + "\n";
-            if (firstEscaper != null)
-                text += string.Format(UsefulHints.Instance.Config.EscaperMessage, firstEscaper.Nickname, escapeTime.Minutes.ToString("D2"), escapeTime.Seconds.ToString("D2")) + "\n";
-            if (firstScpKiller != null)
-                text += string.Format(UsefulHints.Instance.Config.FirstScpKillerMessage, firstScpKiller.Nickname) + "\n";
+                AppendLine(sb, string.Format(config.TopDamageMessage, GetNickname(topDamageDealer), (int)Math.Round(humanDamage[topDamageDealer])));
+            if (firstEscaperName != null)
+                AppendLine(sb, string.Format(config.EscaperMessage, firstEscaperName, escapeTime.Minutes.ToString("D2"), escapeTime.Seconds.ToString("D2")));
+            if (firstScpKillerName != null)
+                AppendLine(sb, string.Format(config.FirstScpKillerMessage, firstScpKillerName));
+
+            string text = StringBuilderPool.Shared.ToStringReturn(sb);
             if (!string.IsNullOrEmpty(text))
-                Server.SendBroadcast(text, UsefulHints.Instance.Config.RoundSummaryMessageDuration, BroadcastFlags.Normal, true);
+            {
+                Server.SendBroadcast(text, config.RoundSummaryMessageDuration, BroadcastFlags.Normal, true);
+            }
         }
-        // Reset Handlers
-        private static void OnWaitingForPlayers()
+
+        private static void AppendLine(StringBuilder sb, string line)
+        {
+            if (sb.Length > 0)
+                sb.Append('\n');
+
+            sb.Append(line);
+        }
+
+        private static void ResetState()
         {
             scpKills.Clear();
             humanKills.Clear();
             humanDamage.Clear();
-            firstEscaper = null;
-            firstScpKiller = null;
+            playerNicknames.Clear();
+            firstEscaperName = null;
+            firstScpKillerName = null;
             escapeTime = TimeSpan.Zero;
         }
-        // Helper to find player with most kills
-        private static Player GetTopKiller(Dictionary<Player, int> kills)
+
+        private static string GetNickname(Player player)
         {
-            Player topKiller = null;
-            int maxKills = 0;
+            if (player != null && !player.IsDestroyed && !string.IsNullOrEmpty(player.Nickname))
+                return player.Nickname;
 
-            foreach (var entry in kills)
-            {
-                if (entry.Key == null)
-                    continue;
-
-                if (entry.Value > maxKills)
-                {
-                    topKiller = entry.Key;
-                    maxKills = entry.Value;
-                }
-            }
-            return topKiller;
+            return player != null && playerNicknames.TryGetValue(player, out string cachedName) ? cachedName : "Unknown";
         }
-        // Helper to find player with most damage
-        private static Player GetTopDamageDealer(Dictionary<Player, float> damage)
-        {
-            Player topDealer = null;
-            float maxDamage = 0f;
 
-            foreach (var entry in damage)
+        private static Player GetTopPlayer<T>(Dictionary<Player, T> stats) where T : struct, IComparable<T>
+        {
+            Player topPlayer = null;
+            T maxValue = default;
+
+            foreach (KeyValuePair<Player, T> entry in stats)
             {
                 if (entry.Key == null)
                     continue;
 
-                if (entry.Value > maxDamage)
+                if (entry.Value.CompareTo(maxValue) > 0)
                 {
-                    topDealer = entry.Key;
-                    maxDamage = entry.Value;
+                    topPlayer = entry.Key;
+                    maxValue = entry.Value;
                 }
             }
-            return topDealer;
+
+            return topPlayer;
         }
     }
 }

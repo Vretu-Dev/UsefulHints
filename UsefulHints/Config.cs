@@ -4,8 +4,6 @@ namespace UsefulHints
 {
     public class Config
     {
-        public bool IsEnabled { get; set; } = true;
-        public bool Debug { get; set; } = false;
         [Description("Hint Settings:")]
         public bool EnableHints { get; set; } = true;
         public string Scp096LookMessage { get; set; } = "You looked at SCP-096!";
@@ -16,7 +14,7 @@ namespace UsefulHints
         public string JailbirdUseMessage { get; set; } = "Remaining charges: {0}";
         public string Scp207HintMessage { get; set; } = "You have {0} doses of SCP-207";
         public string AntiScp207HintMessage { get; set; } = "You have {0} doses of Anti SCP-207";
-        public bool ShowHintOnEquipItem { get; set; } = false;
+        public bool ShowHintOnEquipItem { get; set; } = true;
         [Description("Item Warnings:")]
         public bool EnableWarnings { get; set; } = true;
         public string Scp207Warning { get; set; } = "<color=yellow>\u26A0</color> You are already affected by <color=#A60C0E>SCP-207</color>";
@@ -24,12 +22,12 @@ namespace UsefulHints
         public string Scp1853Warning { get; set; } = "<color=yellow>\u26A0</color> You are already affected by <color=#1CAA21>SCP-1853</color>";
         [Description("Friendly Fire Warning:")]
         public bool EnableFfWarning { get; set; } = true;
-        public string FriendlyFireWarning { get; set; } = "<size=27><color=yellow>\u26A0 Do not hurt your teammate</color></size>";
-        public string DamageTakenWarning { get; set; } = "<size=27><color=red>{0}</color> <color=yellow>(teammate) hit you</color></size>";
+        public string FriendlyFireWarning { get; set; } = "<color=yellow>\u26A0</color> Do not hurt your teammate";
+        public string DamageTakenWarning { get; set; } = "<color=red>{0}</color> hit you";
         public bool ClassDAreTeammates { get; set; } = true;
         public bool EnableCuffedWarning { get; set; } = false;
-        public string CuffedAttackerWarning { get; set; } = "<size=27><color=yellow>\u26A0 Player is cuffed</color></size>";
-        public string CuffedPlayerWarning { get; set; } = "<size=27><color=red>{0}</color> <color=yellow>hit you when you were cuffed</color></size>";
+        public string CuffedAttackerWarning { get; set; } = "<color=yellow>\u26A0</color> Player is cuffed";
+        public string CuffedPlayerWarning { get; set; } = "<color=red>{0}</color> hit you when you were cuffed";
         [Description("Kill Counter:")]
         public bool EnableKillCounter { get; set; } = true;
         public string KillCountMessage { get; set; } = "{0} kills";

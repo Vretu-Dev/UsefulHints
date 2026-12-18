@@ -1,7 +1,6 @@
-﻿using LabApi.Features.Wrappers;
+﻿using System.Collections.Generic;
+using LabApi.Features.Wrappers;
 using MEC;
-using System.Collections.Generic;
-using System.Linq;
 
 namespace UsefulHints.EventHandlers.Modules
 {
@@ -12,35 +11,48 @@ namespace UsefulHints.EventHandlers.Modules
         public static void RegisterEvents()
         {
             LabApi.Events.Handlers.ServerEvents.RoundStarted += OnRoundStarted;
-            LabApi.Events.Handlers.ServerEvents.WaitingForPlayers += OnWaitingForPlayers;
+            LabApi.Events.Handlers.ServerEvents.WaitingForPlayers += StopCoroutine;
+            LabApi.Events.Handlers.ServerEvents.RoundRestarted += StopCoroutine;
         }
 
         public static void UnregisterEvents()
         {
             LabApi.Events.Handlers.ServerEvents.RoundStarted -= OnRoundStarted;
-            LabApi.Events.Handlers.ServerEvents.WaitingForPlayers -= OnWaitingForPlayers;
+            LabApi.Events.Handlers.ServerEvents.WaitingForPlayers -= StopCoroutine;
+            LabApi.Events.Handlers.ServerEvents.RoundRestarted -= StopCoroutine;
+            StopCoroutine();
         }
 
         private static void OnRoundStarted()
         {
+            StopCoroutine();
             broadcastCoroutine = Timing.RunCoroutine(DelayedBroadcastCoroutine());
         }
 
-        private static void OnWaitingForPlayers()
+        private static void StopCoroutine()
         {
-            Timing.KillCoroutines(broadcastCoroutine);
+            if (broadcastCoroutine.IsRunning)
+            {
+                Timing.KillCoroutines(broadcastCoroutine);
+            }
+
+            broadcastCoroutine = default;
         }
 
         private static IEnumerator<float> DelayedBroadcastCoroutine()
         {
             yield return Timing.WaitForSeconds(445f);
 
-            if (Round.IsRoundEnded)
+            if (!Round.IsRoundInProgress)
                 yield break;
 
-            foreach (var player in Player.ReadyList.Where(p => p.IsAlive))
+            string warning = UsefulHints.Instance.Config.BroadcastWarningLcz;
+            foreach (Player player in Player.ReadyList)
             {
-                player.SendBroadcast(UsefulHints.Instance.Config.BroadcastWarningLcz, 7);
+                if (player.IsPlayer && player.IsAlive)
+                {
+                    player.SendBroadcast(warning, 7);
+                }
             }
         }
     }
